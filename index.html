@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Independent iPhone IMEI Inventory & AI Tracker</title>
+    <!-- Tailwind CSS for modern design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Google Gen AI SDK -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@google/genai": "https://esm.run/@google/genai"
+        }
+      }
+    </script>
+</head>
+<body class="bg-gray-100 font-sans text-gray-900 min-t-screen">
+
+    <!-- Config Screen (If keys aren't set) -->
+    <div id="config-screen" class="min-h-screen bg-gray-900 text-white flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-800 p-8 rounded-2xl max-w-lg w-full shadow-2xl border border-gray-700">
+            <h1 class="text-2xl font-bold mb-2">Connect Your Independent App</h1>
+            <p class="text-gray-400 text-sm mb-6">Enter your credentials once. They will be securely saved locally on your browser.</p>
+            <form id="config-form" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Supabase Project URL</label>
+                    <input type="text" id="cfg-url" required placeholder="https://xxxx.supabase.co" class="w-full p-3 bg-gray-900 border border-gray-700 rounded-lg text-sm text-white">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Supabase Anon Key</label>
+                    <input type="password" id="cfg-key" required placeholder="eyJhbGciOi..." class="w-full p-3 bg-gray-900 border border-gray-700 rounded-lg text-sm text-white">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Gemini API Key</label>
+                    <input type="password" id="cfg-gemini" required placeholder="AIzaSy..." class="w-full p-3 bg-gray-900 border border-gray-700 rounded-lg text-sm text-white">
+                </div>
+                <button type="submit" class="w-full py-3 bg-blue-600 hover:bg-blue-500 font-semibold rounded-lg transition">Save & Launch App</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main App Container -->
+    <div id="app-container" class="hidden">
+        <!-- Header -->
+        <header class="bg-white shadow-sm sticky top-0 z-20 border-b">
+            <div class="max-w-4xl mx-auto px-4 py-4 flex justify-between items-center">
+                <h1 class="text-xl font-bold text-gray-900 flex items-center">📱 iPhone IMEI Tracker</h1>
+                <div class="flex items-center space-x-3">
+                    <button onclick="loadInventory()" class="text-sm px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition">Refresh</button>
+                    <button onclick="openModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-sm shadow transition">+ Add Device</button>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-4xl mx-auto px-4 mt-6 pb-12">
+            <!-- AI Panel -->
+            <div class="bg-gradient-to-r from-blue-900 to-indigo-900 text-white rounded-2xl p-6 shadow-xl mb-8">
+                <h2 class="text-lg font-bold mb-1">✨ Gemini AI Inventory Analyst</h2>
+                <p class="text-blue-200 text-sm mb-4">Ask questions about your live database.</p>
+                <div class="flex gap-2">
+                    <input type="text" id="ai-input" placeholder="e.g., Summarize our stock levels..." class="flex-1 p-3 bg-blue-950/60 border border-blue-700 rounded-xl text-white placeholder-blue-300 text-sm focus:outline-none">
+                    <button onclick="askAI()" id="ai-btn" class="px-5 py-3 bg-yellow-500 hover:bg-yellow-400 font-bold text-gray-900 rounded-xl text-sm transition">Ask AI</button>
+                </div>
+                <div id="ai-response" class="mt-4 p-4 bg-blue-950/80 rounded-xl border border-blue-700 text-sm text-blue-100 hidden whitespace-pre-wrap"></div>
+            </div>
+
+            <!-- Search & List -->
+            <div class="mb-6">
+                <input type="text" id="search-box" oninput="filterInventory()" placeholder="Search by IMEI, model, status, location..." class="w-full p-3 bg-white border border-gray-300 rounded-xl text-sm shadow-sm">
+            </div>
+
+            <div id="inventory-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Dynamic cards injected here -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Modal -->
+    <div id="add-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
+            <h2 class="text-xl font-bold mb-4 text-gray-900">Add New iPhone</h2>
+            <form id="add-form" onsubmit="saveDevice(event)" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">IMEI (15 Digits)</label>
+                    <input type="text" id="new-imei" maxlength="15" required class="w-full p-3 border rounded-xl text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Model</label>
+                    <select id="new-model" class="w-full p-3 border rounded-xl text-sm bg-white">
+                        <option>iPhone 15 Pro Max</option>
+                        <option>iPhone 15 Pro</option>
+                        <option>iPhone 14</option>
+                        <option>iPhone 13</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Location</label>
+                    <select id="new-loc" class="w-full p-3 border rounded-xl text-sm bg-white">
+                        <option>Warehouse A</option>
+                        <option>Store 1</option>
+                        <option>Repair Center</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select id="new-status" class="w-full p-3 border rounded-xl text-sm bg-white">
+                        <option>In Stock</option>
+                        <option>Deployed</option>
+                        <option>Out for Repair</option>
+                        <option>Sold</option>
+                    </select>
+                </div>
+                <div class="flex justify-end space-x-3 pt-2">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-600 bg-gray-100 rounded-xl text-sm font-medium">Cancel</button>
+                    <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- App Logic Script -->
+    <script type="module">
+        import { GoogleGenAI } from "@google/genai";
+
+        let supabase = null;
+        let ai = null;
+        let allInventory = [];
+
+        window.onload = () => {
+            const url = localStorage.getItem('SUPABASE_URL');
+            const key = localStorage.getItem('SUPABASE_ANON_KEY');
+            const geminiKey = localStorage.getItem('GEMINI_API_KEY');
+
+            if (!url || !key || !geminiKey) {
+                document.getElementById('config-screen').classList.remove('hidden');
+            } else {
+                initApp(url, key, geminiKey);
+            }
+        };
+
+        document.getElementById('config-form').onsubmit = (e) => {
+            e.preventDefault();
+            const url = document.getElementById('cfg-url').value.trim();
+            const key = document.getElementById('cfg-key').value.trim();
+            const geminiKey = document.getElementById('cfg-gemini').value.trim();
+
+            localStorage.setItem('SUPABASE_URL', url);
+            localStorage.setItem('SUPABASE_ANON_KEY', key);
+            localStorage.setItem('GEMINI_API_KEY', geminiKey);
+
+            document.getElementById('config-screen').classList.add('hidden');
+            initApp(url, key, geminiKey);
+        };
+
+        function initApp(url, key, geminiKey) {
+            supabase = window.supabase.createClient(url, key);
+            ai = new GoogleGenAI({ apiKey: geminiKey });
+            document.getElementById('app-container').classList.remove('hidden');
+            loadInventory();
+        }
+
+        window.loadInventory = async function() {
+            const { data, error } = await supabase.from('inventory').select('*').order('created_at', { ascending: false });
+            if (error) {
+                alert("Error loading data: " + error.message);
+                return;
+            }
+            allInventory = data || [];
+            renderInventory(allInventory);
+        }
+
+        function renderInventory(items) {
+            const grid = document.getElementById('inventory-grid');
+            if (items.length === 0) {
+                grid.innerHTML = `<div class="col-span-2 bg-white rounded-2xl p-12 text-center text-gray-500 shadow-sm border">No devices found.</div>`;
+                return;
+            }
+            grid.innerHTML = items.map(item => `
+                <div class="bg-white rounded-2xl p-5 shadow-sm border">
+                    <div class="flex justify-between items-start mb-2">
+                        <div>
+                            <span class="text-xs font-mono bg-gray-100 text-gray-600 px-2 py-1 rounded">IMEI</span>
+                            <h3 class="font-bold text-lg text-gray-900 mt-1">${item.imei}</h3>
+                        </div>
+                        <button onclick="deleteDevice(${item.id})" class="text-gray-400 hover:text-red-600 p-1">🗑️</button>
+                    </div>
+                    <p class="text-sm text-gray-700 font-semibold mb-1">📱 ${item.model}</p>
+                    <p class="text-sm text-gray-600 mb-3">📍 ${item.location}</p>
+                    <div class="flex justify-between items-center pt-3 border-t">
+                        <span class="text-xs font-semibold px-3 py-1 rounded-full bg-blue-100 text-blue-800">${item.status}</span>
+                        <span class="text-xs text-gray-400">${new Date(item.created_at).toLocaleDateString()}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.filterInventory = function() {
+            const term = document.getElementById('search-box').value.toLowerCase();
+            const filtered = allInventory.filter(i => i.imei.toLowerCase().includes(term) || i.model.toLowerCase().includes(term) || i.status.toLowerCase().includes(term));
+            renderInventory(filtered);
+        }
+
+        window.openModal = () => document.getElementById('add-modal').classList.remove('hidden');
+        window.closeModal = () => document.getElementById('add-modal').classList.add('hidden');
+
+        window.saveDevice = async function(e) {
+            e.preventDefault();
+            const imei = document.getElementById('new-imei').value.trim();
+            const model = document.getElementById('new-model').value;
+            const location = document.getElementById('new-loc').value;
+            const status = document.getElementById('new-status').value;
+
+            if (imei.length !== 15) {
+                alert("IMEI must be 15 digits.");
+                return;
+            }
+
+            const { error } = await supabase.from('inventory').insert([{ imei, model, location, status }]);
+            if (error) {
+                alert("Error: " + error.message);
+            } else {
+                closeModal();
+                loadInventory();
+            }
+        }
+
+        window.deleteDevice = async function(id) {
+            if (!confirm("Are you sure?")) return;
+            const { error } = await supabase.from('inventory').delete().eq('id', id);
+            if (!error) loadInventory();
+        }
+
+        window.askAI = async function() {
+            const promptText = document.getElementById('ai-input').value.trim();
+            const respDiv = document.getElementById('ai-response');
+            respDiv.classList.remove('hidden');
+            respDiv.innerText = "Analyzing inventory database with Gemini...";
+
+            try {
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash-preview-09-2025',
+                    contents: `Database: ${JSON.stringify(allInventory)}\nQuestion: ${promptText || 'Summarize inventory.'}`
+                });
+                respDiv.innerText = response.text;
+            } catch (err) {
+                respDiv.innerText = "Error: " + err.message;
+            }
+        }
+    </script>
+</body>
+</html>
